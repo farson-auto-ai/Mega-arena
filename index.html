@@ -119,7 +119,7 @@ const note = () => `<p class="err">${esc(msg)}</p>`;
 // ---------- Player ----------
 async function join() {
   busy = true; render();
-  try { const r = await rpc('join_game', { p_pin: $('#pin').value, p_name: $('#nm').value }); saveSess(r); msg = ''; await poll(); }
+  try { const r = await rpc('join_game', { p_pin: $('#pin').value, p_name: $('#nm').value }); if (r.error) throw new Error(r.error); saveSess(r); msg = ''; await poll(); }
   catch (e) { msg = e.message; }
   busy = false; render();
 }
@@ -173,11 +173,11 @@ function adminGame() {
 // ---------- Question bank (admin) ----------
 let ATAB = 'game', QS = null, EDIT = null, qmsg = '', csvRes = '';
 async function loadQs() { try { QS = await rpc('admin_questions'); } catch (e) { msg = e.message; } render(); }
-function tab(t) { ATAB = t; msg = ''; if (t === 'q' && !QS) loadQs(); else render(); }
+function tab(t) { ATAB = t; msg = ''; if (t === 'q' && !QS) loadQs(); else if (t === 'r') loadReport(); else render(); }
 function admin() {
   if (!JWT) return adminGame();
-  const t = `<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn ${ATAB === 'game' ? 'gold' : ''}" style="flex:1" onclick="tab('game')">Game</button><button class="btn ${ATAB === 'q' ? 'gold' : ''}" style="flex:1" onclick="tab('q')">Questions</button></div>`;
-  return t + (ATAB === 'q' ? adminQ() : adminGame());
+  const b = (k, l) => `<button class="btn ${ATAB === k ? 'gold' : ''}" style="flex:1;padding:14px 8px" onclick="tab('${k}')">${l}</button>`;
+  return `<div style="display:flex;gap:8px;margin-bottom:14px">${b('game', 'Game')}${b('q', 'Questions')}${b('r', 'Reports')}</div>` + (ATAB === 'q' ? adminQ() : ATAB === 'r' ? adminR() : adminGame());
 }
 async function saveQ() {
   const o = [0, 1, 2, 3].map(i => $('#qo' + i).value.trim()); while (o.length && !o[o.length - 1]) o.pop();
@@ -219,6 +219,23 @@ function adminQ() {
   const list = card(`<h2>All questions</h2><p class="mute">${QS.length} questions, ${n} published. Only published questions are used in games.</p>` + QS.map(x => `<div class="qi"><span class="pill ${x.status === 'published' ? 'pub' : ''}">${x.status}</span><span class="pill">${x.difficulty}</span><span class="pill">${esc(x.category)}</span>${x.sample ? '<span class="pill smp">Sample content</span>' : ''}<div><b>${esc(x.body)}</b></div><div class="mute">${x.options.map((o, j) => (j === x.correct ? '✓ ' : '') + esc(o)).join(' · ')}${x.reference ? ' · ' + esc(x.reference) : ''}</div>` +
     `<button class="btn sm" onclick="qStatus(${x.id},'${x.status === 'published' ? 'draft' : 'published'}')">${x.status === 'published' ? 'Unpublish' : 'Publish'}</button><button class="btn sm ghost" onclick="qEdit(${x.id})">Edit</button>${x.status === 'archived' ? '' : `<button class="btn sm ghost" onclick="qStatus(${x.id},'archived')">Archive</button>`}<button class="btn sm ghost" onclick="qDel(${x.id})">Delete</button></div>`).join(''));
   return form + imp + list;
+}
+// ---------- Reports (admin) ----------
+let RP = null;
+async function loadReport() { try { RP = await rpc('admin_report'); msg = ''; } catch (e) { msg = e.message; } render(); }
+const barRow = (l, pct, r) => `<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:10px"><span>${esc(l)}</span><b>${esc(r)}</b></div><div style="height:10px;background:var(--line);border-radius:5px;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(2, Math.min(100, pct))}%;background:linear-gradient(90deg,var(--gold2),#f7d77a)"></i></div></div>`;
+const bigNum = (n, l) => `<div><div style="font:800 32px Fraunces,Georgia,serif;color:var(--gold)">${n}</div><span class="mute">${l}</span></div>`;
+function adminR() {
+  if (!RP) return card('<p>Loading report…</p>' + note());
+  if (!RP.games) return card(`<h2>Church learning report</h2><p class="mute">No games yet. Run a game and the results will appear here.</p>${note()}`);
+  const pc = (c, a) => a ? Math.round(100 * c / a) : 0, mx = Math.max(1, ...(RP.weekly || []).map(w => w.players));
+  const csv = 'question,answers,correct,accuracy_percent\n' + (RP.questions || []).map(q => `"${q.body.replace(/"/g, '""')}",${q.answers},${q.correct},${pc(q.correct, q.answers)}`).join('\n');
+  return card(`<h2>Church learning report</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${bigNum(RP.games, 'games run')}${bigNum(RP.players, 'players joined')}${bigNum(RP.answers, 'answers given')}${bigNum(pc(RP.correct, RP.answers) + '%', 'answered correctly')}</div><button class="btn ghost" style="margin-top:14px" onclick="loadReport()">Refresh</button>`) +
+    card(`<h2>Participation by week</h2>${(RP.weekly || []).map(w => barRow('Week of ' + w.week, 100 * w.players / mx, w.players + ' players')).join('') || '<p class="mute">No data yet.</p>'}`) +
+    card(`<h2>Accuracy by difficulty</h2>${(RP.difficulty || []).map(d => barRow(d.level[0].toUpperCase() + d.level.slice(1), pc(d.correct, d.answers), pc(d.correct, d.answers) + '% of ' + d.answers)).join('') || '<p class="mute">No data yet.</p>'}`) +
+    card(`<h2>Most missed questions</h2><p class="mute">The questions members found hardest. These may need more teaching time.</p>${(RP.questions || []).slice(0, 5).map(q => barRow(q.body, pc(q.correct, q.answers), pc(q.correct, q.answers) + '% right')).join('')}`) +
+    card(`<h2>Recent games</h2>${(RP.recent || []).map(r => `<div class="qi"><b>${esc(r.title)}</b><div class="mute">${esc(r.date)} · ${r.mode === 'teams' ? 'Team battle' : 'Individual'} · ${r.players} players · ${esc(r.phase)}</div></div>`).join('')}`) +
+    card(`<h2>Export</h2><p class="mute">Select and copy this into a spreadsheet.</p><textarea readonly aria-label="Report CSV">${esc(csv)}</textarea><p class="mute">Quiz scores show engagement and how well lessons are remembered. They are not a measure of anyone’s spiritual maturity.</p>`) + note();
 }
 function drawQr() { const el = $('#qr'); if (!el || el.dataset.done || typeof QRCode === 'undefined' || !S) return; el.dataset.done = 1; new QRCode(el, { text: location.origin + location.pathname + '?pin=' + S.pin, width: 170, height: 170, colorDark: '#0a1630', colorLight: '#ffffff' }); }
 
