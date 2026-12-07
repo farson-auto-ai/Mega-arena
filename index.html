@@ -119,7 +119,24 @@ function fly(k, n) { if (matchMedia('(prefers-reduced-motion:reduce)').matches) 
 function wave() { const r = S.reacts || {}; if (prevR) ['amen', 'clap', 'fire'].forEach(k => { const d = (r[k] || 0) - (prevR[k] || 0); if (d > 0) fly(k, Math.min(d, 8)); }); prevR = Object.assign({}, r); }
 function sendR(k) { if (Date.now() - lastR < 350 || !SESS) return; lastR = Date.now(); try { navigator.vibrate && navigator.vibrate(25); } catch (e) {} fly(k, 1); rpc('send_react', { p_game: SESS.game, p_player: SESS.player, p_token: SESS.token, p_kind: k }).catch(() => {}); }
 const reactBar = () => '<div class="reacts">' + [['amen', '🙏 Amen'], ['clap', '👏'], ['fire', '🔥']].map(([k, l]) => `<button onclick="sendR('${k}')" aria-label="${k}">${l}</button>`).join('') + '</div>';
-function trackStreak() { if (MODE !== 'play' || !S) return; if (S.phase === 'lobby') { STREAK = 0; sk = ''; } else if (S.phase === 'reveal' && S.pos !== sk) { sk = S.pos; STREAK = S.my_points > 0 ? STREAK + 1 : 0; } }
+let CORR = 0, CERT = null;
+function trackStreak() { if (MODE !== 'play' || !S) return; if (S.phase === 'lobby') { STREAK = 0; CORR = 0; sk = ''; } else if (S.phase === 'reveal' && S.pos !== sk) { sk = S.pos; STREAK = S.my_points > 0 ? STREAK + 1 : 0; if (S.my_points > 0) CORR++; } }
+function makeCert(kind, name, note) {
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 850; const x = c.getContext('2d');
+  x.fillStyle = '#0a1630'; x.fillRect(0, 0, 1200, 850); x.strokeStyle = '#e3b341'; x.lineWidth = 10; x.strokeRect(30, 30, 1140, 790); x.lineWidth = 2; x.strokeRect(52, 52, 1096, 746);
+  const lg = document.querySelector('header img'); try { x.save(); x.beginPath(); x.arc(600, 150, 62, 0, 7); x.clip(); x.drawImage(lg, 538, 88, 124, 124); x.restore(); } catch (e) {}
+  x.textAlign = 'center'; x.fillStyle = '#e3b341'; x.font = '700 30px Georgia,serif'; x.fillText('CERTIFICATE OF ACHIEVEMENT', 600, 275);
+  x.fillStyle = '#b4bedb'; x.font = '28px Georgia,serif'; x.fillText('This certifies that', 600, 345);
+  let fs = 76; x.font = 'bold ' + fs + 'px Georgia,serif'; while (x.measureText(name).width > 980 && fs > 30) { fs -= 4; x.font = 'bold ' + fs + 'px Georgia,serif'; }
+  x.fillStyle = '#ffffff'; x.fillText(name, 600, 440); x.fillStyle = '#b4bedb'; x.font = '28px Georgia,serif'; x.fillText('has earned', 600, 505);
+  x.fillStyle = '#e3b341'; x.font = 'bold 64px Georgia,serif'; x.fillText(kind, 600, 595); x.fillStyle = '#b4bedb'; x.font = '26px Georgia,serif'; x.fillText(note, 600, 650);
+  x.fillStyle = '#8fa0d0'; x.font = '22px Georgia,serif'; x.fillText('RCCG Mega 3 Zone, Lagos Province 27 · Mega Sunday School Arena', 600, 740); x.fillText(new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }), 600, 775);
+  return c.toDataURL('image/png');
+}
+const certCard = () => card(`<h2>Your certificate</h2><img src="${CERT}" alt="Certificate" style="width:100%;border-radius:12px"><a class="btn gold" style="display:block;text-align:center;text-decoration:none;margin-top:12px;line-height:28px" href="${CERT}" download="certificate.png">Save certificate</a><p class="mute">You can also press and hold the picture to save it.</p><button class="btn ghost" onclick="CERT=null;render()">Close</button>`);
+const certBtns = rk => { const k = []; if (S.lb.length > 1 && rk === 1) k.push('Bible Champion'); else if (rk === 2 || rk === 3) k.push('Top 3 Finisher'); if (S.total > 0 && CORR === S.total) k.push('Perfect Score'); return k.length ? '<div class="stag">' + k.map(n => `<button class="btn gold" style="margin:8px 0" onclick="getCert('${n}')">🏅 Get your “${n}” certificate</button>`).join('') + '</div>' : ''; };
+function getCert(k) { CERT = makeCert(k, SESS.name, S.title + ' · ' + (k === 'Perfect Score' ? 'All answers correct' : 'Live competition')); render(); }
+function anyCert() { const n = ($('#cn').value || '').trim() || 'Participant'; try { const t = ST(); t.name = n; localStorage.setItem('msa_st', JSON.stringify(t)); } catch (e) {} CERT = makeCert('Perfect Score', n, 'Anytime practice · All answers correct'); render(); }
 const TEAMS = ['Team Faith', 'Team Grace', 'Team Wisdom', 'Team Victory'];
 const teamHtml = () => { const t = S.teams || [], mx = Math.max(1, ...t.map(x => x.avg)); return '<ol class="lbx stag">' + t.map((x, i) => `<li class="lr c${x.t} ${MODE === 'play' && S.my_team === x.t ? 'me' : ''}"><span>${['🥇', '🥈', '🥉'][i] || i + 1}</span><div>${TEAMS[x.t]} <span class="mute">(${x.n} players)</span><div class="bt"><i style="width:${Math.max(4, 100 * x.avg / mx)}%;background:var(--oc)"></i></div></div><b>${x.avg}</b></li>`).join('') + '</ol><p class="mute" style="margin:4px 0 0">Team score is the average points per player, so every team size is fair.</p>'; };
 const board = n => (S.mode === 'teams' ? '<h2 style="margin-top:14px">Teams</h2>' + teamHtml() + '<h2 style="margin-top:14px">Top players</h2>' : '') + lbHtml(n);
@@ -136,9 +153,12 @@ const card = h => `<div class="card">${h}</div>`;
 const note = () => `<p class="err">${esc(msg)}</p>`;
 
 // ---------- Player ----------
+let JF = {};
 async function join() {
-  busy = true; render();
-  try { const r = await rpc('join_game', { p_pin: $('#pin').value, p_name: $('#nm').value }); if (r.error) throw new Error(r.error); saveSess(r); msg = ''; await poll(); }
+  JF = { pin: $('#pin').value.trim(), nm: $('#nm').value.trim() };
+  if (!JF.pin || !JF.nm) { msg = 'Enter the game PIN and your display name.'; render(); return; }
+  busy = true; msg = ''; render();
+  try { const r = await rpc('join_game', { p_pin: JF.pin, p_name: JF.nm }); if (r.error) throw new Error(r.error); saveSess(r); msg = ''; await poll(); }
   catch (e) { msg = e.message; }
   busy = false; render();
 }
@@ -148,8 +168,9 @@ async function answer(i) {
   poll();
 }
 function play() {
-  if (!SESS) return card(`<h2>Join a game</h2><input id="pin" class="pin" inputmode="numeric" maxlength="6" placeholder="Game PIN" aria-label="Game PIN" value="${esc(P.get('pin') || '')}"><input id="nm" maxlength="20" placeholder="Your display name" aria-label="Display name">${note()}<button class="btn" ${busy ? 'disabled' : ''} onclick="join()">${busy ? 'Joining…' : 'Join game'}</button><p class="mute" style="text-align:center;margin:16px 0 0"><a href="?anytime">Or practise on your own, any time</a></p>`);
+  if (!SESS) return card(`<h2>Join a game</h2><input id="pin" class="pin" inputmode="numeric" maxlength="6" placeholder="Game PIN" aria-label="Game PIN" value="${esc(JF.pin || P.get('pin') || '')}"><input id="nm" maxlength="20" placeholder="Your display name" aria-label="Display name" value="${esc(JF.nm || '')}">${note()}<button class="btn" ${busy ? 'disabled' : ''} onclick="join()">${busy ? 'Joining…' : 'Join game'}</button><p class="mute" style="text-align:center;margin:16px 0 0"><a href="?anytime">Or practise on your own, any time</a></p>`);
   if (!S) return card(`<p>Loading…</p>${note()}`);
+  if (CERT) return certCard();
   const ph = S.phase, rk = (S.lb || []).findIndex(p => p.name === SESS.name) + 1;
   if (ph === 'lobby') return card(`<h2>You’re in, ${esc(SESS.name)}</h2><div class="dots"><i></i><i></i><i></i></div><p class="mute" style="text-align:center">Waiting for the host to start.<br><b>${S.players}</b> players are here.</p>${reactBar()}${S.mode === 'teams' ? teamPick() : ''}${note()}`);
   if (ph === 'question' || ph === 'reveal') {
@@ -159,7 +180,7 @@ function play() {
       q.options.map((o, i) => `<button class="ans c${i} ${rev ? (i === S.correct ? 'right' : 'dim') : ch != null && ch !== i ? 'dim' : ''} ${ch === i ? 'mine' : ''}" ${rev || ch != null ? 'disabled' : ''} onclick="answer(${i})"><i>${SYM[i]}</i>${esc(o)}</button>`).join('') + '</div>' +
       (rev ? `<p><b>${esc(S.reference || '')}</b><br>${esc(S.explanation || '')}</p><p class="mute">Your score: <b>${S.my_score}</b>${rk ? ' · Rank ' + rk : ''}</p>` + nextLine() + reactBar() + board(5) : ch != null ? '<p class="mute" style="text-align:center">Answer locked in ✓</p>' : '') + note());
   }
-  return card(`<h2>${rk === 1 ? 'You won! 🏆' : 'Game over'}</h2><p>Your score: <b>${S.my_score}</b>${rk ? ' · Rank ' + rk : ''}</p>${board(10)}<button class="btn gold" onclick="saveSess(null);S=null;render()">Play another game</button>`);
+  return card(`<h2>${rk === 1 ? 'You won! 🏆' : 'Game over'}</h2><p>Your score: <b>${S.my_score}</b>${rk ? ' · Rank ' + rk : ''}</p>${certBtns(rk)}${board(10)}<button class="btn gold" onclick="saveSess(null);S=null;render()">Play another game</button>`);
 }
 
 // ---------- Admin ----------
@@ -272,10 +293,11 @@ function anyNext() {
   enterAnim(); render();
 }
 function anytime() {
+  if (CERT) return certCard();
   const t = ST(), sx = `<div class="card"><h2>My progress</h2><p>🔥 <b>${t.streak || 0}</b> day streak · <b>${t.tot ? Math.round(100 * t.ok / t.tot) : 0}%</b> accuracy · <b>${t.games || 0}</b> games · best <b>${t.best || 0}</b>/5</p></div>`;
   const back = `<p class="mute" style="text-align:center"><a href="${location.pathname}">Join a live game instead</a></p>`;
   if (!AN) return card(`<h2>Practise any time</h2><p class="mute">Five questions, no timer. Tap Next when you’re ready for the following question.</p><div class="stag">${['all', 'easy', 'medium', 'hard'].map((d, i) => `<button class="ans c${i}" onclick="anyStart('${d}')"><i>${SYM[i]}</i>${d === 'all' ? 'Mixed levels' : d[0].toUpperCase() + d.slice(1)}</button>`).join('')}</div><p class="err">${esc(ANmsg)}</p>`) + sx + back;
-  if (AN.done) return card(`<h2>${AN.ok === AN.qs.length ? 'Perfect score! 🏆' : 'Well done!'}</h2><p style="font-size:22px">You scored <b>${AN.ok}</b> out of ${AN.qs.length}.</p><button class="btn gold" onclick="AN=null;render()">Play again</button>`) + sx + back;
+  if (AN.done) return card(`<h2>${AN.ok === AN.qs.length ? 'Perfect score! 🏆' : 'Well done!'}</h2><p style="font-size:22px">You scored <b>${AN.ok}</b> out of ${AN.qs.length}.</p>${AN.ok === AN.qs.length ? '<input id="cn" placeholder="Your name for the certificate" maxlength="30" value="' + esc(ST().name || '') + '"><button class="btn" style="margin-bottom:10px" onclick="anyCert()">🏅 Get your certificate</button>' : ''}<button class="btn gold" onclick="AN=null;render()">Play again</button>`) + sx + back;
   const q = AN.qs[AN.i], r = AN.res, ch = AN.sel;
   return card(`<div class="qrow"><span class="mute">Question ${AN.i + 1} of ${AN.qs.length}</span><span class="pill">${esc(q.difficulty)}</span></div>${r ? `<div class="res ${r.right ? 'ok' : 'bad'}">${r.right ? 'Correct!' : 'Not quite'}</div>` : ''}<h2>${esc(q.body)}</h2><div class="stag">` +
     q.options.map((o, i) => `<button class="ans c${i} ${r ? (i === r.correct ? 'right' : 'dim') : ''} ${ch === i ? 'mine' : ''}" ${ch != null ? 'disabled' : ''} onclick="anyPick(${i})"><i>${SYM[i]}</i>${esc(o)}</button>`).join('') + '</div>' +
